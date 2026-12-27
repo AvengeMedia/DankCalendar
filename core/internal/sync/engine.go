@@ -508,6 +508,14 @@ func (e *Engine) storePage(ctx context.Context, cal calendar.Calendar, p *progre
 		return repo.ErrCalendarReset
 	}
 
+	// The token stands for what is stored, which from here on is a mixture.
+	if result.FullSnapshot && p.from != "" {
+		if err := e.repo.SetCalendarSyncToken(ctx, cal.ID, ""); err != nil {
+			return fmt.Errorf("clear sync token: %w", err)
+		}
+		p.from = ""
+	}
+
 	events, err := e.applyChanges(ctx, cal, result.Changes)
 	p.changedEvents += events
 	if err != nil {
@@ -531,6 +539,8 @@ func (e *Engine) storePage(ctx context.Context, cal calendar.Calendar, p *progre
 
 	if result.FullSnapshot {
 		p.snapshot = true
+		p.eventUIDs = append(p.eventUIDs, result.Kept...)
+		p.taskUIDs = append(p.taskUIDs, result.Kept...)
 		for _, ch := range result.Changes {
 			if ch.Type == calendar.ChangeUpsert && ch.Event != nil {
 				p.eventUIDs = append(p.eventUIDs, ch.Event.UID)

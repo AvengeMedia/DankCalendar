@@ -523,7 +523,7 @@ func TestSyncKeepsHrefEncoding(t *testing.T) {
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, "abc@client", result.Changes[0].Event.UID)
 	assert.Equal(t, encodedObjectHref, result.Changes[0].Event.RemoteID)
-	assert.Equal(t, "1", result.Changes[0].Event.Etag)
+	assert.Equal(t, `"1" 1`, result.Changes[0].Event.Etag)
 	assert.Empty(t, p.Notices())
 }
 
