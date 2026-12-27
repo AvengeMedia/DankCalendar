@@ -298,7 +298,7 @@ func (p *Provider) CreateEvent(ctx context.Context, c cal.Calendar, ev *cal.Even
 	}
 
 	path := objectPath(c.RemoteID, uid)
-	etag, err := p.putObject(ctx, path, icalconv.CalendarFromEvent(ev, uid))
+	etag, err := p.putObject(ctx, path, icalconv.CalendarFromEvent(ev, uid), "")
 	if err != nil {
 		return nil, fmt.Errorf("put caldav object %q: %w", path, err)
 	}
@@ -319,9 +319,11 @@ func (p *Provider) UpdateEvent(ctx context.Context, c cal.Calendar, ev *cal.Even
 		return nil, errors.New("caldav update requires remote id")
 	}
 
-	etag, err := p.putObject(ctx, ev.RemoteID, icalconv.CalendarFromEvent(ev, ev.UID))
+	etag, err := p.changeObject(ctx, ev.RemoteID, func(doc *ical.Calendar) error {
+		return icalconv.ApplyChange(doc, ev, c.TimeZone)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("put caldav object %q: %w", ev.RemoteID, err)
+		return nil, err
 	}
 
 	out := *ev
@@ -338,19 +340,13 @@ func (p *Provider) RespondToEvent(ctx context.Context, c cal.Calendar, ev *cal.E
 		return nil, errors.New("caldav respond requires remote id")
 	}
 
-	doc, err := p.getObject(ctx, ev.RemoteID)
-	if err != nil {
-		return nil, fmt.Errorf("get caldav object %q: %w", ev.RemoteID, err)
-	}
-
-	rid, err := icalconv.ApplyParticipation(doc, ev, p.account.SelfEmail(), response)
+	var rid string
+	etag, err := p.changeObject(ctx, ev.RemoteID, func(doc *ical.Calendar) (err error) {
+		rid, err = icalconv.ApplyParticipation(doc, ev, p.account.SelfEmail(), response)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-
-	etag, err := p.putObject(ctx, ev.RemoteID, doc)
-	if err != nil {
-		return nil, fmt.Errorf("put caldav object %q: %w", ev.RemoteID, err)
 	}
 
 	out := *ev
@@ -365,7 +361,14 @@ func (p *Provider) DeleteEvent(ctx context.Context, c cal.Calendar, ev cal.Event
 	if ev.RemoteID == "" {
 		return errors.New("caldav delete requires remote id")
 	}
-	if err := p.deleteObject(ctx, ev.RemoteID); err != nil {
+	if ev.RecurringID != "" {
+		// The file is the whole series.
+		_, err := p.changeObject(ctx, ev.RemoteID, func(doc *ical.Calendar) error {
+			return icalconv.RemoveDay(doc, &ev, c.TimeZone)
+		})
+		return err
+	}
+	if err := p.deleteObject(ctx, ev.RemoteID, ""); err != nil {
 		return fmt.Errorf("delete caldav object %q: %w", ev.RemoteID, err)
 	}
 	return nil
@@ -378,7 +381,7 @@ func (p *Provider) CreateTask(ctx context.Context, c cal.Calendar, t *cal.Task) 
 	}
 
 	path := objectPath(c.RemoteID, uid)
-	etag, err := p.putObject(ctx, path, icalconv.CalendarFromTask(t, uid))
+	etag, err := p.putObject(ctx, path, icalconv.CalendarFromTask(t, uid), "")
 	if err != nil {
 		return nil, fmt.Errorf("put caldav task %q: %w", path, err)
 	}
@@ -395,7 +398,7 @@ func (p *Provider) UpdateTask(ctx context.Context, c cal.Calendar, t *cal.Task) 
 		return nil, errors.New("caldav update requires remote id")
 	}
 
-	etag, err := p.putObject(ctx, t.RemoteID, icalconv.CalendarFromTask(t, t.UID))
+	etag, err := p.putObject(ctx, t.RemoteID, icalconv.CalendarFromTask(t, t.UID), "")
 	if err != nil {
 		return nil, fmt.Errorf("put caldav task %q: %w", t.RemoteID, err)
 	}
@@ -409,7 +412,7 @@ func (p *Provider) DeleteTask(ctx context.Context, c cal.Calendar, t cal.Task) e
 	if t.RemoteID == "" {
 		return errors.New("caldav delete requires remote id")
 	}
-	if err := p.deleteObject(ctx, t.RemoteID); err != nil {
+	if err := p.deleteObject(ctx, t.RemoteID, ""); err != nil {
 		return fmt.Errorf("delete caldav task %q: %w", t.RemoteID, err)
 	}
 	return nil

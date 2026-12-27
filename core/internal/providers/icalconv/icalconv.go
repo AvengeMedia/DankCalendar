@@ -401,6 +401,19 @@ func setRecurrence(props ical.Props, rec *cal.Recurrence) {
 	for _, exdate := range rec.ExDate {
 		setRawAdd(props, ical.PropExceptionDates, exdate)
 	}
+	for _, name := range []string{ical.PropRecurrenceDates, ical.PropExceptionDates} {
+		for i := range props[name] {
+			markDate(&props[name][i])
+		}
+	}
+}
+
+// markDate names the type of an RDATE or EXDATE without a time: the default is
+// one with a time.
+func markDate(prop *ical.Prop) {
+	if first, _, _ := strings.Cut(prop.Value, ","); len(first) == len("20060102") {
+		prop.Params.Set(ical.ParamValue, string(ical.ValueDate))
+	}
 }
 
 func setAttendees(props ical.Props, ev *cal.Event) {

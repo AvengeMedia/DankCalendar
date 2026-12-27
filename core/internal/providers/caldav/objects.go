@@ -14,6 +14,8 @@ import (
 
 	ical "github.com/emersion/go-ical"
 	"github.com/emersion/go-webdav/caldav"
+
+	"github.com/duxlabs-dev/dux-calendar/core/internal/providers/icalconv"
 )
 
 // Hrefs travel as served: RFC 3986 §2.2 keeps "@" and "%40" distinct, Stalwart (#141) matches raw names, go-webdav decodes them.
@@ -39,7 +41,10 @@ func (p *Provider) objectURL(href string) (string, error) {
 	return p.endpoint.ResolveReference(&url.URL{Path: ref.Path, RawPath: ref.RawPath}).String(), nil
 }
 
-func (p *Provider) doObject(ctx context.Context, method, href string, body []byte, contentType string) (*http.Response, error) {
+// errChanged is a refused If-Match.
+var errChanged = errors.New("changed on the server")
+
+func (p *Provider) doObject(ctx context.Context, method, href string, body []byte, header map[string]string) (*http.Response, error) {
 	target, err := p.objectURL(href)
 	if err != nil {
 		return nil, err
@@ -52,8 +57,8 @@ func (p *Provider) doObject(ctx context.Context, method, href string, body []byt
 	if err != nil {
 		return nil, err
 	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	for name, value := range header {
+		req.Header.Set(name, value)
 	}
 
 	resp, err := p.httpClient.Do(req)
@@ -64,6 +69,9 @@ func (p *Provider) doObject(ctx context.Context, method, href string, body []byt
 		return resp, nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return nil, fmt.Errorf("%w: %w", errChanged, responseError(resp))
+	}
 	return nil, responseError(resp)
 }
 
@@ -76,12 +84,23 @@ func responseError(resp *http.Response) error {
 	return fmt.Errorf("%s: %s", resp.Status, text)
 }
 
-func (p *Provider) putObject(ctx context.Context, href string, doc *ical.Calendar) (string, error) {
+// ifMatch is empty without an ETag.
+func ifMatch(etag string) map[string]string {
+	if etag == "" {
+		return map[string]string{}
+	}
+	return map[string]string{"If-Match": `"` + etag + `"`}
+}
+
+// putObject writes over the version etag names, or over any if it is empty.
+func (p *Provider) putObject(ctx context.Context, href string, doc *ical.Calendar, etag string) (string, error) {
 	var body bytes.Buffer
 	if err := ical.NewEncoder(&body).Encode(doc); err != nil {
 		return "", err
 	}
-	resp, err := p.doObject(ctx, http.MethodPut, href, body.Bytes(), ical.MIMEType)
+	header := ifMatch(etag)
+	header["Content-Type"] = ical.MIMEType
+	resp, err := p.doObject(ctx, http.MethodPut, href, body.Bytes(), header)
 	if err != nil {
 		return "", err
 	}
@@ -89,17 +108,55 @@ func (p *Provider) putObject(ctx context.Context, href string, doc *ical.Calenda
 	return unquoteETag(resp.Header.Get("ETag")), nil
 }
 
-func (p *Provider) getObject(ctx context.Context, href string) (*ical.Calendar, error) {
-	resp, err := p.doObject(ctx, http.MethodGet, href, nil, "")
+// getObject returns the object and its ETag, which is empty if there is none to
+// use in If-Match: a weak one never matches there.
+func (p *Provider) getObject(ctx context.Context, href string) (*ical.Calendar, string, error) {
+	// A proxy that compresses the answer makes the ETag weak.
+	resp, err := p.doObject(ctx, http.MethodGet, href, nil, map[string]string{"Accept-Encoding": "identity"})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
-	return ical.NewDecoder(resp.Body).Decode()
+	doc, err := ical.NewDecoder(resp.Body).Decode()
+	etag := unquoteETag(resp.Header.Get("ETag"))
+	if strings.HasPrefix(etag, "W/") {
+		etag = ""
+	}
+	return doc, etag, err
 }
 
-func (p *Provider) deleteObject(ctx context.Context, href string) error {
-	resp, err := p.doObject(ctx, http.MethodDelete, href, nil, "")
+// changeObject changes the object as it is on the server now, and starts again
+// with the new version if another client was faster. If nothing is left in it,
+// it gets deleted.
+func (p *Provider) changeObject(ctx context.Context, href string, change func(*ical.Calendar) error) (string, error) {
+	var err error
+	for range 3 {
+		doc, etag, getErr := p.getObject(ctx, href)
+		if getErr != nil {
+			return "", fmt.Errorf("get caldav object %q: %w", href, getErr)
+		}
+		if err := change(doc); err != nil {
+			return "", err
+		}
+		stored := ""
+		if icalconv.IsEmpty(doc) {
+			err = p.deleteObject(ctx, href, etag)
+		} else {
+			stored, err = p.putObject(ctx, href, doc, etag)
+		}
+		if err == nil {
+			return stored, nil
+		}
+		if !errors.Is(err, errChanged) {
+			break
+		}
+	}
+	return "", fmt.Errorf("write caldav object %q: %w", href, err)
+}
+
+// deleteObject deletes the version etag names, or any if it is empty.
+func (p *Provider) deleteObject(ctx context.Context, href, etag string) error {
+	resp, err := p.doObject(ctx, http.MethodDelete, href, nil, ifMatch(etag))
 	if err != nil {
 		return err
 	}

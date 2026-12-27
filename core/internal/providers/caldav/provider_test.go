@@ -497,6 +497,8 @@ func newEncodedHrefServer(t *testing.T) *httptest.Server {
 			w.Header().Set("Content-Type", "text/xml")
 			w.WriteHeader(http.StatusPreconditionFailed)
 			w.Write([]byte(noUIDConflictXML))
+		case r.Method == "GET":
+			w.Write([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:abc@client\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
 		case r.Method == "PUT":
 			w.Header().Set("ETag", `"2"`)
 			w.WriteHeader(http.StatusNoContent)

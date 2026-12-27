@@ -65,7 +65,7 @@ func (p *Provider) UpdateEvent(ctx context.Context, cal calendar.Calendar, ev *c
 	var doc *ical.Calendar
 	switch {
 	case strings.HasPrefix(cal.RemoteID, "dir:"):
-		path, doc, err = findComponentFile(source, ical.CompEvent, ev.UID)
+		path, doc, err = findComponentFile(source, ical.CompEvent, icalconv.SeriesUID(ev))
 	default:
 		doc, err = loadCalendarDoc(source)
 	}
@@ -73,8 +73,8 @@ func (p *Provider) UpdateEvent(ctx context.Context, cal calendar.Calendar, ev *c
 		return nil, err
 	}
 
-	if !replaceComponent(doc, ical.CompEvent, ev.UID, icalconv.BuildEvent(ev, ev.UID).Component) {
-		return nil, fmt.Errorf("event not found")
+	if err := icalconv.ApplyChange(doc, ev, cal.TimeZone); err != nil {
+		return nil, err
 	}
 	if err := writeAtomic(path, doc); err != nil {
 		return nil, err

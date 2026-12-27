@@ -126,6 +126,10 @@ type Event struct {
 	RawICS        string      `json:"-"`
 	Created       time.Time   `json:"created,omitempty"`
 	Updated       time.Time   `json:"updated,omitempty"`
+
+	// Before is the event as it was before the app changed it, for a provider
+	// that writes only the difference.
+	Before *Event `json:"-"`
 }
 
 type EventOccurrence struct {
