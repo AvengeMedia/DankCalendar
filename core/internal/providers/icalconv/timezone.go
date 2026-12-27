@@ -144,6 +144,54 @@ func (r *TZResolver) location(tzid string, when time.Time) (*time.Location, stri
 	return time.UTC, ""
 }
 
+// clock returns what the clock shows at t in the zone like is written in, as a
+// time in UTC.
+func (r *TZResolver) clock(like *ical.Prop, t time.Time) time.Time {
+	shown := t.UTC()
+	if isDate(like) || strings.HasSuffix(strings.TrimSpace(like.Value), "Z") {
+		return shown
+	}
+	// A zone from a VTIMEZONE is found by its clock, so go there in two steps.
+	for range 2 {
+		in := t.In(r.zoneOf(like, shown))
+		shown = time.Date(in.Year(), in.Month(), in.Day(), in.Hour(), in.Minute(), in.Second(), 0, time.UTC)
+	}
+	return shown
+}
+
+// at is the opposite of clock.
+func (r *TZResolver) at(like *ical.Prop, shown time.Time) time.Time {
+	if isDate(like) || strings.HasSuffix(strings.TrimSpace(like.Value), "Z") {
+		return shown
+	}
+	return time.Date(shown.Year(), shown.Month(), shown.Day(), shown.Hour(), shown.Minute(), shown.Second(), 0, r.zoneOf(like, shown))
+}
+
+func (r *TZResolver) zoneOf(like *ical.Prop, shown time.Time) *time.Location {
+	if tzid := like.Params.Get(ical.ParamTimezoneID); tzid != "" {
+		loc, _ := r.location(tzid, shown)
+		return loc
+	}
+	loc, _ := r.floating()
+	return loc
+}
+
+// inForm writes t as like is written: as a date, in UTC or by the clock.
+func (r *TZResolver) inForm(like *ical.Prop, t time.Time) string {
+	switch shown := r.clock(like, t); {
+	case isDate(like):
+		return shown.Format("20060102")
+	case strings.HasSuffix(strings.TrimSpace(like.Value), "Z"):
+		return shown.Format("20060102T150405Z")
+	default:
+		return shown.Format("20060102T150405")
+	}
+}
+
+func isDate(prop *ical.Prop) bool {
+	return prop.ValueType() == ical.ValueDate || len(strings.TrimSpace(prop.Value)) == len("20060102")
+}
+
 // etcZone returns the Etc/GMT zone name for a whole-hour offset (note Etc/GMT
 // signs are inverted: Etc/GMT-10 is UTC+10), or "" when the offset cannot be
 // named portably.

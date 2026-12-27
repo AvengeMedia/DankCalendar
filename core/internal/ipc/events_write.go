@@ -89,11 +89,13 @@ func handleEventUpdate(ctx context.Context, w *ConnWriter, req Request, deps Dep
 	}
 	calendarID := entEv.Edges.Calendar.ID
 
+	before := eventconv.FromEnt(entEv)
 	ev, err := eventFromParams(eventconv.FromEnt(entEv), req.Params)
 	if err != nil {
 		w.RespondError(req.ID, err.Error())
 		return
 	}
+	ev.Before = &before
 
 	if raw := ParamString(req.Params, "occurrenceStart"); raw != "" && len(entEv.Recurrence) > 0 {
 		occStart, perr := parseOccurrenceStart(raw, entEv.AllDay)
@@ -162,11 +164,21 @@ func handleEventDelete(ctx context.Context, w *ConnWriter, req Request, deps Dep
 	}
 	defer provider.Close()
 
-	if err := provider.DeleteEvent(ctx, domCal, eventconv.FromEnt(entEv)); err != nil {
+	ev := eventconv.FromEnt(entEv)
+	if err := provider.DeleteEvent(ctx, domCal, ev); err != nil {
 		w.RespondError(req.ID, fmt.Sprintf("delete event: %v", err))
 		return
 	}
-	if err := deps.Repo.DeleteEvent(ctx, id); err != nil {
+	switch {
+	case ev.RecurringID != "" && provider.Kind() == calendar.AccountCalDAV:
+		// Without the changed day the series shows it on its old date again,
+		// until the next sync reads that it is excluded.
+		ev.Status = calendar.EventCancelled
+		_, err = persistEvent(ctx, deps, calendarID, &ev)
+	default:
+		err = deps.Repo.DeleteEvent(ctx, id)
+	}
+	if err != nil {
 		w.RespondError(req.ID, err.Error())
 		return
 	}
@@ -184,6 +196,8 @@ func deleteEventOccurrence(ctx context.Context, w *ConnWriter, req Request, deps
 		return
 	}
 
+	before := eventconv.FromEnt(entEv)
+	ev.Before = &before
 	ev.Recurrence.ExDate = append(ev.Recurrence.ExDate, exDateValue(occStart, ev.AllDay))
 
 	provider, domCal, err := providerForCalendar(ctx, deps, calendarID)
