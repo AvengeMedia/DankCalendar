@@ -54,6 +54,7 @@ type Engine struct {
 	mu            sync.Mutex
 	nextDue       map[string]time.Time
 	keyringLocked map[string]bool
+	cutOff        map[string]*progress
 	running       bool
 	stop          chan struct{}
 }
@@ -71,6 +72,7 @@ func NewEngine(r *repo.Repo, registry *calendar.Registry, secrets calendar.Secre
 		wake:          make(chan struct{}, 1),
 		nextDue:       make(map[string]time.Time),
 		keyringLocked: make(map[string]bool),
+		cutOff:        make(map[string]*progress),
 		stop:          make(chan struct{}),
 	}
 }
@@ -366,7 +368,7 @@ func (e *Engine) syncAccount(ctx context.Context, acc *ent.Account) (time.Durati
 
 		rc.ID = stored.ID
 		rc.Color = stored.Color
-		ra, err := e.syncCalendar(ctx, provider, rc, stored.SyncToken)
+		ra, err := e.syncCalendar(ctx, provider, rc)
 		if err != nil {
 			log.Warnf("sync calendar %q: %v", rc.RemoteID, err)
 			calendarFailed = true
@@ -441,112 +443,140 @@ func (e *Engine) recordAuthState(ctx context.Context, acc *ent.Account, syncErr 
 	}
 }
 
-func (e *Engine) syncCalendar(ctx context.Context, provider calendar.Provider, cal calendar.Calendar, token string) (time.Duration, error) {
-	cursor := calendar.SyncCursor{CalendarID: cal.ID, Token: token}
-	var (
-		snapshot      bool
-		eventUIDs     []string
-		taskUIDs      []string
-		changedEvents int
-		changedTasks  int
-		retryAfter    time.Duration
-		color         string
-	)
-	touchedSeries := map[string]struct{}{}
-	seriesUIDs := map[string][]string{}
+func (e *Engine) syncCalendar(ctx context.Context, provider calendar.Provider, cal calendar.Calendar) (_ time.Duration, err error) {
+	stored, resets, err := e.repo.CalendarForSync(ctx, cal.ID)
+	if err != nil || stored.SyncDisabled {
+		return 0, err
+	}
+
+	p := e.takeProgress(cal.ID, stored.SyncToken, resets)
+	kept, more := p.kept, false
+	defer func() {
+		e.publishChanges(cal.ID, p)
+		if err != nil && (more || kept && unanswered(err)) {
+			e.keepProgress(cal.ID, p)
+		}
+	}()
 
 	for {
-		result, err := provider.Sync(ctx, cal, cursor)
+		began := time.Now()
+		result, err := provider.Sync(ctx, cal, p.next)
 		if err != nil {
 			return 0, err
 		}
-		retryAfter = result.RetryAfter
+		if result.Restarted {
+			p.collected = collectFrom(began)
+		}
 		if result.Color != "" {
-			color = result.Color
+			p.color = result.Color
 		}
 
-		stored, err := e.repo.GetCalendar(ctx, cal.ID)
+		err = e.repo.UnlessReset(cal.ID, resets, func() error { return e.storePage(ctx, cal, p, result) })
+		if errors.Is(err, repo.ErrCalendarReset) {
+			// Switching it on again starts a sync of its own.
+			return result.RetryAfter, nil
+		}
 		if err != nil {
 			return 0, err
 		}
-		if stored.SyncDisabled {
-			return retryAfter, nil
+		if !result.More {
+			return result.RetryAfter, nil
 		}
-
-		if err := e.applyChanges(ctx, cal, result.Changes); err != nil {
-			return 0, err
-		}
-		changedEvents += len(result.Changes)
-
-		for _, id := range result.SeriesTouched {
-			touchedSeries[id] = struct{}{}
-		}
-		for _, ch := range result.Changes {
-			if ch.Type == calendar.ChangeUpsert && ch.Event != nil && ch.Event.RecurringID != "" {
-				seriesUIDs[ch.Event.RecurringID] = append(seriesUIDs[ch.Event.RecurringID], ch.Event.UID)
-			}
-		}
-
-		if err := e.applyTaskChanges(ctx, cal, result.TaskChanges); err != nil {
-			return 0, err
-		}
-		changedTasks += len(result.TaskChanges)
-
-		if result.FullSnapshot {
-			snapshot = true
-			for _, ch := range result.Changes {
-				if ch.Type == calendar.ChangeUpsert && ch.Event != nil {
-					eventUIDs = append(eventUIDs, ch.Event.UID)
-				}
-			}
-			for _, ch := range result.TaskChanges {
-				if ch.Type == calendar.ChangeUpsert && ch.Task != nil {
-					taskUIDs = append(taskUIDs, ch.Task.UID)
-				}
-			}
-		}
-
-		if err := e.repo.SetCalendarSyncToken(ctx, cal.ID, result.Cursor.Token); err != nil {
-			return 0, fmt.Errorf("persist sync token: %w", err)
-		}
-
-		cursor = result.Cursor
-		if result.More {
-			continue
-		}
-
-		if snapshot {
-			pruned, err := e.pruneSnapshot(ctx, cal, eventUIDs, taskUIDs)
-			if err != nil {
-				return 0, err
-			}
-			changedEvents += pruned.events
-			changedTasks += pruned.tasks
-		} else {
-			for id := range touchedSeries {
-				n, err := e.repo.DeleteEventsInSeriesNotInUIDs(ctx, cal.ID, id, seriesUIDs[id])
-				if err != nil {
-					return 0, fmt.Errorf("reconcile series %q: %w", id, err)
-				}
-				changedEvents += n
-			}
-		}
-
-		if c := calendar.NormalizeColor(color); c != "" && c != cal.Color {
-			if err := e.repo.SetCalendarColor(ctx, cal.ID, c); err != nil {
-				return 0, fmt.Errorf("persist calendar color: %w", err)
-			}
-			e.publish("calendars", map[string]any{"type": "changed", "calendarId": cal.ID})
-		}
-
-		if changedEvents > 0 {
-			e.publish("events", map[string]any{"type": "changed", "calendarId": cal.ID})
-		}
-		if changedTasks > 0 {
-			e.publish("tasks", map[string]any{"type": "changed", "calendarId": cal.ID})
-		}
-		return retryAfter, nil
+		p.next = result.Cursor
+		more = true
 	}
+}
+
+// publishChanges reports what was stored, also of a sync that was cut off.
+func (e *Engine) publishChanges(calendarID string, p *progress) {
+	if p.changedEvents > 0 {
+		e.publish("events", map[string]any{"type": "changed", "calendarId": calendarID})
+	}
+	if p.changedTasks > 0 {
+		e.publish("tasks", map[string]any{"type": "changed", "calendarId": calendarID})
+	}
+	p.changedEvents, p.changedTasks = 0, 0
+}
+
+// storePage stores one page and, after the last one, deletes what is gone.
+func (e *Engine) storePage(ctx context.Context, cal calendar.Calendar, p *progress, result *calendar.SyncResult) error {
+	stored, err := e.repo.GetCalendar(ctx, cal.ID)
+	if err != nil {
+		return err
+	}
+	if stored.SyncDisabled {
+		return repo.ErrCalendarReset
+	}
+
+	events, err := e.applyChanges(ctx, cal, result.Changes)
+	p.changedEvents += events
+	if err != nil {
+		return err
+	}
+
+	for _, id := range result.SeriesTouched {
+		p.touchedSeries[id] = struct{}{}
+	}
+	for _, ch := range result.Changes {
+		if ch.Type == calendar.ChangeUpsert && ch.Event != nil && ch.Event.RecurringID != "" {
+			p.seriesUIDs[ch.Event.RecurringID] = append(p.seriesUIDs[ch.Event.RecurringID], ch.Event.UID)
+		}
+	}
+
+	tasks, err := e.applyTaskChanges(ctx, cal, result.TaskChanges)
+	p.changedTasks += tasks
+	if err != nil {
+		return err
+	}
+
+	if result.FullSnapshot {
+		p.snapshot = true
+		for _, ch := range result.Changes {
+			if ch.Type == calendar.ChangeUpsert && ch.Event != nil {
+				p.eventUIDs = append(p.eventUIDs, ch.Event.UID)
+			}
+		}
+		for _, ch := range result.TaskChanges {
+			if ch.Type == calendar.ChangeUpsert && ch.Task != nil {
+				p.taskUIDs = append(p.taskUIDs, ch.Task.UID)
+			}
+		}
+	}
+	if result.More {
+		return nil
+	}
+
+	if p.snapshot {
+		pruned, err := e.pruneSnapshot(ctx, cal, p)
+		p.changedEvents += pruned.events
+		p.changedTasks += pruned.tasks
+		if err != nil {
+			return err
+		}
+	} else {
+		for id := range p.touchedSeries {
+			n, err := e.repo.DeleteEventsInSeriesNotInUIDs(ctx, cal.ID, id, p.seriesUIDs[id])
+			p.changedEvents += n
+			if err != nil {
+				return fmt.Errorf("reconcile series %q: %w", id, err)
+			}
+		}
+	}
+
+	// Stored last, when all pages are in and what is gone is deleted. A sync
+	// that started with a later page would take what it gets for everything
+	// there is, and delete the rest.
+	if err := e.repo.SetCalendarSyncToken(ctx, cal.ID, result.Cursor.Token); err != nil {
+		return fmt.Errorf("persist sync token: %w", err)
+	}
+
+	if c := calendar.NormalizeColor(p.color); c != "" && c != cal.Color {
+		if err := e.repo.SetCalendarColor(ctx, cal.ID, c); err != nil {
+			return fmt.Errorf("persist calendar color: %w", err)
+		}
+		e.publish("calendars", map[string]any{"type": "changed", "calendarId": cal.ID})
+	}
+	return nil
 }
 
 type prunedCounts struct {
@@ -557,63 +587,91 @@ type prunedCounts struct {
 // pruneSnapshot removes rows absent from a full snapshot. A calendar that holds
 // only one component type has no rows of the other, so pruning it is a harmless
 // no-op rather than a special case.
-func (e *Engine) pruneSnapshot(ctx context.Context, cal calendar.Calendar, eventUIDs, taskUIDs []string) (prunedCounts, error) {
+func (e *Engine) pruneSnapshot(ctx context.Context, cal calendar.Calendar, p *progress) (prunedCounts, error) {
 	var out prunedCounts
 	if cal.HoldsEvents() {
-		n, err := e.repo.DeleteEventsNotInUIDs(ctx, cal.ID, eventUIDs)
+		n, err := e.repo.DeleteEventsNotInUIDs(ctx, cal.ID, p.eventUIDs, p.began)
+		out.events = n
 		if err != nil {
 			return out, fmt.Errorf("prune events: %w", err)
 		}
-		out.events = n
 	}
 	if cal.HoldsTasks() {
-		n, err := e.repo.DeleteTasksNotInUIDs(ctx, cal.ID, taskUIDs)
+		n, err := e.repo.DeleteTasksNotInUIDs(ctx, cal.ID, p.taskUIDs, p.began)
+		out.tasks = n
 		if err != nil {
 			return out, fmt.Errorf("prune tasks: %w", err)
 		}
-		out.tasks = n
 	}
 	return out, nil
 }
 
-func (e *Engine) applyChanges(ctx context.Context, cal calendar.Calendar, changes []calendar.EventChange) error {
+// applyChanges stores the changes in their order and returns how many of them
+// differed from what was stored.
+func (e *Engine) applyChanges(ctx context.Context, cal calendar.Calendar, changes []calendar.EventChange) (int, error) {
+	changed := 0
+	var upserts []repo.UpsertEventInput
+	store := func() error {
+		n, err := e.repo.UpsertEvents(ctx, cal.ID, upserts)
+		changed += n
+		upserts = nil
+		if err != nil {
+			return fmt.Errorf("upsert events: %w", err)
+		}
+		return nil
+	}
 	for _, ch := range changes {
 		switch ch.Type {
 		case calendar.ChangeUpsert:
 			if ch.Event == nil {
 				continue
 			}
-			ev := ch.Event
-			if _, err := e.repo.UpsertEvent(ctx, eventconv.UpsertInput(cal.ID, ev)); err != nil {
-				return fmt.Errorf("upsert event %q: %w", ev.UID, err)
-			}
+			upserts = append(upserts, eventconv.UpsertInput(cal.ID, ch.Event))
 		case calendar.ChangeDelete:
-			if err := e.repo.DeleteEventByUID(ctx, cal.ID, ch.RemoteID); err != nil {
-				return fmt.Errorf("delete event %q: %w", ch.RemoteID, err)
+			if err := store(); err != nil {
+				return changed, err
 			}
+			if err := e.repo.DeleteEventByUID(ctx, cal.ID, ch.RemoteID); err != nil {
+				return changed, fmt.Errorf("delete event %q: %w", ch.RemoteID, err)
+			}
+			changed++
 		}
 	}
-	return nil
+	err := store()
+	return changed, err
 }
 
-func (e *Engine) applyTaskChanges(ctx context.Context, cal calendar.Calendar, changes []calendar.TaskChange) error {
+func (e *Engine) applyTaskChanges(ctx context.Context, cal calendar.Calendar, changes []calendar.TaskChange) (int, error) {
+	changed := 0
+	var upserts []repo.UpsertTaskInput
+	store := func() error {
+		n, err := e.repo.UpsertTasks(ctx, cal.ID, upserts)
+		changed += n
+		upserts = nil
+		if err != nil {
+			return fmt.Errorf("upsert tasks: %w", err)
+		}
+		return nil
+	}
 	for _, ch := range changes {
 		switch ch.Type {
 		case calendar.ChangeUpsert:
 			if ch.Task == nil {
 				continue
 			}
-			t := ch.Task
-			if _, err := e.repo.UpsertTask(ctx, taskconv.UpsertInput(cal.ID, t)); err != nil {
-				return fmt.Errorf("upsert task %q: %w", t.UID, err)
-			}
+			upserts = append(upserts, taskconv.UpsertInput(cal.ID, ch.Task))
 		case calendar.ChangeDelete:
-			if err := e.repo.DeleteTaskByUID(ctx, cal.ID, ch.RemoteID); err != nil {
-				return fmt.Errorf("delete task %q: %w", ch.RemoteID, err)
+			if err := store(); err != nil {
+				return changed, err
 			}
+			if err := e.repo.DeleteTaskByUID(ctx, cal.ID, ch.RemoteID); err != nil {
+				return changed, fmt.Errorf("delete task %q: %w", ch.RemoteID, err)
+			}
+			changed++
 		}
 	}
-	return nil
+	err := store()
+	return changed, err
 }
 
 func accountToDomain(a *ent.Account) calendar.Account {
