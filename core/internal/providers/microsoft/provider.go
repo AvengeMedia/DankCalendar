@@ -365,9 +365,14 @@ func (p *Provider) UpdateEvent(ctx context.Context, c cal.Calendar, ev *cal.Even
 		return nil, errors.New("microsoft update event: missing remote id")
 	}
 
+	change := eventToGraph(ev)
+	if ev.Unsent.Has(cal.DetailReminders) {
+		// None stored can also mean that Graph didn't say when it is.
+		change.IsReminderOn, change.ReminderMinutesBeforeStart = nil, nil
+	}
 	var updated graphEvent
 	reqURL := graphBase + "/me/events/" + url.PathEscape(ev.RemoteID)
-	if err := p.doJSON(ctx, http.MethodPatch, reqURL, eventToGraph(ev), &updated); err != nil {
+	if err := p.doJSON(ctx, http.MethodPatch, reqURL, change, &updated); err != nil {
 		return nil, fmt.Errorf("microsoft update event: %w", err)
 	}
 

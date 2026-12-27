@@ -51,7 +51,7 @@ func FromEnt(t *ent.Task) calendar.Task {
 
 // UpsertInput builds the repo input that persists a domain task under a calendar.
 func UpsertInput(calendarID string, t *calendar.Task) repo.UpsertTaskInput {
-	return repo.UpsertTaskInput{
+	in := repo.UpsertTaskInput{
 		CalendarID:      calendarID,
 		UID:             t.UID,
 		RemoteID:        t.RemoteID,
@@ -74,6 +74,14 @@ func UpsertInput(calendarID string, t *calendar.Task) repo.UpsertTaskInput {
 		Categories:      t.Categories,
 		RawICS:          t.RawICS,
 	}
+	// The repo keeps what is stored for nil and clears it for empty.
+	if in.Recurrence == nil && !t.Unsent.Has(calendar.DetailRecurrence) {
+		in.Recurrence = map[string]any{}
+	}
+	if in.Reminders == nil && !t.Unsent.Has(calendar.DetailReminders) {
+		in.Reminders = []map[string]any{}
+	}
+	return in
 }
 
 func EntStatus(s calendar.TaskStatus) enttask.Status {

@@ -51,7 +51,7 @@ func UpsertInput(calendarID string, ev *calendar.Event) repo.UpsertEventInput {
 	if ev.Organizer != nil {
 		organizer = ev.Organizer.ToMap()
 	}
-	return repo.UpsertEventInput{
+	in := repo.UpsertEventInput{
 		CalendarID:    calendarID,
 		UID:           ev.UID,
 		RemoteID:      ev.RemoteID,
@@ -78,6 +78,20 @@ func UpsertInput(calendarID string, ev *calendar.Event) repo.UpsertEventInput {
 		Visibility:    ev.Visibility,
 		RawICS:        ev.RawICS,
 	}
+	// The repo keeps what is stored for nil and clears it for empty.
+	if in.Recurrence == nil && !ev.Unsent.Has(calendar.DetailRecurrence) {
+		in.Recurrence = map[string]any{}
+	}
+	if in.Organizer == nil && !ev.Unsent.Has(calendar.DetailOrganizer) {
+		in.Organizer = map[string]any{}
+	}
+	if in.Attendees == nil && !ev.Unsent.Has(calendar.DetailAttendees) {
+		in.Attendees = []map[string]any{}
+	}
+	if in.Reminders == nil && !ev.Unsent.Has(calendar.DetailReminders) {
+		in.Reminders = []map[string]any{}
+	}
+	return in
 }
 
 func EntStatus(s calendar.EventStatus) event.Status {

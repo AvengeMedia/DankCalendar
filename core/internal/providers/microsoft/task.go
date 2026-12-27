@@ -159,6 +159,7 @@ func graphToTask(c cal.Calendar, g graphTodoTask) cal.Task {
 		Summary:    g.Title,
 		Status:     fromGraphTaskStatus(g.Status),
 		Priority:   fromGraphImportance(g.Importance),
+		Unsent:     cal.DetailReminders,
 	}
 	t.Description = graphBodyText(g.Body)
 	if t.Status == cal.TaskCompleted {
