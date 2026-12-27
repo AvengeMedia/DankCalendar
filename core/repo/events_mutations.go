@@ -39,10 +39,7 @@ type UpsertEventInput struct {
 }
 
 func (r *Repo) UpsertEvent(ctx context.Context, in UpsertEventInput) (*ent.Event, error) {
-	// Times are persisted as text; a single zone keeps range comparisons sane.
-	in.Start = in.Start.UTC()
-	in.End = in.End.UTC()
-	in.OriginalStart = in.OriginalStart.UTC()
+	in = in.inUTC()
 
 	existing, err := r.FindEventByUID(ctx, in.CalendarID, in.UID)
 	switch {
@@ -51,7 +48,66 @@ func (r *Repo) UpsertEvent(ctx context.Context, in UpsertEventInput) (*ent.Event
 	case !IsNotFound(err):
 		return nil, err
 	}
+	return r.createEvent(ctx, in)
+}
 
+// Times are persisted as text; a single zone keeps range comparisons sane.
+func (in UpsertEventInput) inUTC() UpsertEventInput {
+	in.Start = in.Start.UTC()
+	in.End = in.End.UTC()
+	in.OriginalStart = in.OriginalStart.UTC()
+	return in
+}
+
+// UpsertEvents writes only the events that differ from what is stored, and
+// returns how many those were.
+func (r *Repo) UpsertEvents(ctx context.Context, calendarID string, in []UpsertEventInput) (int, error) {
+	return inBatches(in, func(in UpsertEventInput) string { return in.UID }, func(batch []UpsertEventInput) (int, error) {
+		uids := make([]string, 0, len(batch))
+		for _, in := range batch {
+			uids = append(uids, in.UID)
+		}
+		rows, err := r.client.Event.Query().
+			Where(event.HasCalendarWith(calendar.IDEQ(calendarID)), event.UIDIn(uids...)).
+			All(ctx)
+		if err != nil {
+			return 0, err
+		}
+		stored := make(map[string]*ent.Event, len(rows))
+		for _, row := range rows {
+			stored[row.UID] = row
+		}
+
+		var changed []UpsertEventInput
+		for _, in := range batch {
+			in = in.inUTC()
+			if row, ok := stored[in.UID]; ok {
+				differs, err := changesRow(ctx, setEvent(r.client.Event.UpdateOne(row), in).Mutation())
+				if err != nil {
+					return 0, err
+				}
+				if !differs {
+					continue
+				}
+			}
+			changed = append(changed, in)
+		}
+		return writeAll(ctx, r, changed, func(r *Repo, in UpsertEventInput) error {
+			// Writes first: a transaction that starts by reading can't wait for
+			// another process that is writing.
+			if row, ok := stored[in.UID]; ok {
+				_, err := r.applyEventUpdate(ctx, row.ID, in)
+				if !IsNotFound(err) {
+					return named(in.UID, err)
+				}
+			}
+			_, err := r.createEvent(ctx, in)
+			return named(in.UID, err)
+		})
+	})
+}
+
+func (r *Repo) createEvent(ctx context.Context, in UpsertEventInput) (*ent.Event, error) {
 	id := in.ID
 	if id == "" {
 		id = newID()
@@ -112,7 +168,11 @@ func (r *Repo) UpsertEvent(ctx context.Context, in UpsertEventInput) (*ent.Event
 }
 
 func (r *Repo) applyEventUpdate(ctx context.Context, id string, in UpsertEventInput) (*ent.Event, error) {
-	q := r.client.Event.UpdateOneID(id).
+	return setEvent(r.client.Event.UpdateOneID(id), in).Save(ctx)
+}
+
+func setEvent(q *ent.EventUpdateOne, in UpsertEventInput) *ent.EventUpdateOne {
+	q = q.
 		SetRemoteID(in.RemoteID).
 		SetEtag(in.Etag).
 		SetSummary(in.Summary).
@@ -151,7 +211,7 @@ func (r *Repo) applyEventUpdate(ctx context.Context, id string, in UpsertEventIn
 	if in.Categories != nil {
 		q = q.SetCategories(in.Categories)
 	}
-	return q.Save(ctx)
+	return q
 }
 
 func (r *Repo) DeleteEvent(ctx context.Context, id string) error {
@@ -159,13 +219,23 @@ func (r *Repo) DeleteEvent(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *Repo) DeleteEventsNotInUIDs(ctx context.Context, calendarID string, uids []string) (int, error) {
-	q := r.client.Event.Delete().
-		Where(event.HasCalendarWith(calendar.IDEQ(calendarID)))
-	if len(uids) > 0 {
-		q = q.Where(event.UIDNotIn(uids...))
+func (r *Repo) DeleteEventsNotInUIDs(ctx context.Context, calendarID string, uids []string, began time.Time) (int, error) {
+	rows, err := r.client.Event.Query().
+		Where(event.HasCalendarWith(calendar.IDEQ(calendarID))).
+		Select(event.FieldID, event.FieldUID, event.FieldCreated).
+		All(ctx)
+	if err != nil {
+		return 0, err
 	}
-	return q.Exec(ctx)
+	stored := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if !madeSince(began, row.Created) {
+			stored[row.UID] = row.ID
+		}
+	}
+	return deleteGone(stored, uids, func(ids []string) (int, error) {
+		return r.client.Event.Delete().Where(event.IDIn(ids...)).Exec(ctx)
+	})
 }
 
 func (r *Repo) DeleteEventsInSeriesNotInUIDs(ctx context.Context, calendarID, recurringID string, uids []string) (int, error) {

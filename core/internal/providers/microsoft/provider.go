@@ -22,8 +22,12 @@ import (
 )
 
 const (
-	graphBase      = "https://graph.microsoft.com/v1.0"
-	snapshotPrefix = "snapshot "
+	graphBase = "https://graph.microsoft.com/v1.0"
+	// Marks of a page in the middle of a sync, which only continues one in
+	// memory. Earlier versions stored such pages too, as "snapshot " and the
+	// link or as the bare link, but not what the pages before had brought.
+	snapshotPage = "snapshot-page "
+	changesPage  = "changes-page "
 )
 
 type Provider struct {
@@ -184,7 +188,11 @@ func (p *Provider) Sync(ctx context.Context, c cal.Calendar, cursor cal.SyncCurs
 	if err := p.doJSON(ctx, http.MethodGet, reqURL, nil, &page); err != nil {
 		var ge *graphError
 		if errors.As(err, &ge) && ge.Status == http.StatusGone && cursor.Token != "" {
-			return p.Sync(ctx, c, cal.SyncCursor{CalendarID: cursor.CalendarID})
+			result, err := p.Sync(ctx, c, cal.SyncCursor{CalendarID: cursor.CalendarID})
+			if err == nil {
+				result.Restarted = true
+			}
+			return result, err
 		}
 		return nil, fmt.Errorf("microsoft delta sync: %w", classifyAuthErr(err))
 	}
@@ -214,9 +222,9 @@ func (p *Provider) Sync(ctx context.Context, c cal.Calendar, cursor cal.SyncCurs
 	switch {
 	case page.NextLink != "":
 		result.More = true
-		result.Cursor.Token = page.NextLink
+		result.Cursor.Token = changesPage + page.NextLink
 		if snapshot {
-			result.Cursor.Token = snapshotPrefix + page.NextLink
+			result.Cursor.Token = snapshotPage + page.NextLink
 		}
 	case page.DeltaLink != "":
 		result.Cursor.Token = page.DeltaLink
@@ -275,18 +283,26 @@ func (p *Provider) fetchEvent(ctx context.Context, id string) (graphEvent, error
 
 func deltaURL(c cal.Calendar, cursor cal.SyncCursor) (reqURL string, snapshot bool) {
 	switch {
-	case cursor.Token == "":
+	case strings.HasPrefix(cursor.Token, snapshotPage):
+		return strings.TrimPrefix(cursor.Token, snapshotPage), true
+	case strings.HasPrefix(cursor.Token, changesPage):
+		return strings.TrimPrefix(cursor.Token, changesPage), false
+	case cursor.Token == "", storedHalfway(cursor.Token):
 		now := time.Now().UTC()
 		q := url.Values{
 			"startDateTime": {now.AddDate(-1, 0, 0).Format(time.RFC3339)},
 			"endDateTime":   {now.AddDate(2, 0, 0).Format(time.RFC3339)},
 		}
 		return graphBase + "/me/calendars/" + url.PathEscape(c.RemoteID) + "/calendarView/delta?" + q.Encode(), true
-	case strings.HasPrefix(cursor.Token, snapshotPrefix):
-		return strings.TrimPrefix(cursor.Token, snapshotPrefix), true
 	default:
 		return cursor.Token, false
 	}
+}
+
+// storedHalfway recognises a page link that an earlier version stored. The link
+// of a finished sync has a $deltatoken instead.
+func storedHalfway(token string) bool {
+	return strings.HasPrefix(token, "snapshot ") || strings.Contains(strings.ToLower(token), "skiptoken=")
 }
 
 func (p *Provider) ListEvents(ctx context.Context, c cal.Calendar, opts cal.ListEventsOptions) ([]cal.Event, error) {

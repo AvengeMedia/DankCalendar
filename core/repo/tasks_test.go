@@ -110,7 +110,7 @@ func TestDeleteTasksNotInUIDs(t *testing.T) {
 	}
 
 	// A full snapshot that only lists "a" prunes the rest.
-	pruned, err := r.DeleteTasksNotInUIDs(ctx, cal.ID, []string{"a"})
+	pruned, err := r.DeleteTasksNotInUIDs(ctx, cal.ID, []string{"a"}, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 2, pruned)
 

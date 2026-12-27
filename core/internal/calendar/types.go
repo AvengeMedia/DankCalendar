@@ -222,6 +222,9 @@ type SyncResult struct {
 	SeriesTouched []string      `json:"seriesTouched,omitempty"`
 	RetryAfter    time.Duration `json:"retryAfter,omitempty"`
 	Color         string        `json:"color,omitempty"`
+	// Restarted tells that the server no longer took the cursor and this is the
+	// first page of a new sync: the pages before don't count.
+	Restarted bool `json:"restarted,omitempty"`
 }
 
 type ListEventsOptions struct {

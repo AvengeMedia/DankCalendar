@@ -16,6 +16,7 @@ import (
 
 type Repo struct {
 	client *ent.Client
+	resets resets
 }
 
 func New(client *ent.Client) *Repo {
