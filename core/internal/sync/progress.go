@@ -54,8 +54,10 @@ func (e *Engine) takeProgress(calendarID, token string, resets int) *progress {
 		return p
 	}
 	return &progress{
-		from:      token,
-		next:      calendar.SyncCursor{CalendarID: calendarID, Token: token},
+		from: token,
+		next: calendar.SyncCursor{CalendarID: calendarID, Token: token, Stored: func(ctx context.Context) ([]calendar.StoredItem, error) {
+			return e.repo.ListStoredItems(ctx, calendarID)
+		}},
 		resets:    resets,
 		collected: collectFrom(time.Now()),
 	}
@@ -64,8 +66,11 @@ func (e *Engine) takeProgress(calendarID, token string, resets int) *progress {
 func (e *Engine) keepProgress(calendarID string, p *progress) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	p.kept = true
-	e.cutOff[calendarID] = p
+	// Without a token the provider finds out by itself what is missing.
+	if p.next.Token != "" {
+		p.kept = true
+		e.cutOff[calendarID] = p
+	}
 }
 
 // unanswered tells whether a request failed without the server refusing it.

@@ -11,6 +11,8 @@ import (
 	"github.com/duxlabs-dev/dux-calendar/core/ent/calendar"
 	"github.com/duxlabs-dev/dux-calendar/core/ent/event"
 	"github.com/duxlabs-dev/dux-calendar/core/ent/predicate"
+	"github.com/duxlabs-dev/dux-calendar/core/ent/task"
+	domain "github.com/duxlabs-dev/dux-calendar/core/internal/calendar"
 	"github.com/duxlabs-dev/dux-calendar/core/internal/recurrence"
 	"github.com/duxlabs-dev/dux-go/errdefs"
 )
@@ -277,6 +279,33 @@ func (r *Repo) GetEventByUID(ctx context.Context, uid, calendarID string) (*ent.
 		return nil, err
 	}
 	return e, nil
+}
+
+// ListStoredItems returns what a provider has to know of the events and tasks
+// of a calendar to ask only for what changed.
+func (r *Repo) ListStoredItems(ctx context.Context, calendarID string) ([]domain.StoredItem, error) {
+	events, err := r.client.Event.Query().
+		Where(event.HasCalendarWith(calendar.IDEQ(calendarID))).
+		Select(event.FieldUID, event.FieldRemoteID, event.FieldEtag).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := r.client.Task.Query().
+		Where(task.HasCalendarWith(calendar.IDEQ(calendarID))).
+		Select(task.FieldUID, task.FieldRemoteID, task.FieldEtag).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.StoredItem, 0, len(events)+len(tasks))
+	for _, ev := range events {
+		out = append(out, domain.StoredItem{UID: ev.UID, RemoteID: ev.RemoteID, Etag: ev.Etag})
+	}
+	for _, t := range tasks {
+		out = append(out, domain.StoredItem{UID: t.UID, RemoteID: t.RemoteID, Etag: t.Etag})
+	}
+	return out, nil
 }
 
 func (r *Repo) FindEventByUID(ctx context.Context, calendarID, uid string) (*ent.Event, error) {

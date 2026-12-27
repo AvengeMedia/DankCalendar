@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"context"
 	"slices"
 	"time"
 )
@@ -198,6 +199,16 @@ type Task struct {
 type SyncCursor struct {
 	CalendarID string `json:"calendarId"`
 	Token      string `json:"token,omitempty"`
+	// Stored returns what is stored of the calendar, for a provider that wants
+	// to ask only for the rest. It is set for the first page.
+	Stored func(context.Context) ([]StoredItem, error) `json:"-"`
+}
+
+// StoredItem is an event or task as far as a provider has to know it.
+type StoredItem struct {
+	UID      string
+	RemoteID string
+	Etag     string
 }
 
 type ChangeType string
@@ -238,8 +249,11 @@ type SyncResult struct {
 	More          bool          `json:"more"`
 	FullSnapshot  bool          `json:"fullSnapshot"`
 	SeriesTouched []string      `json:"seriesTouched,omitempty"`
-	RetryAfter    time.Duration `json:"retryAfter,omitempty"`
-	Color         string        `json:"color,omitempty"`
+	// Kept are the UIDs that belong to a full snapshot but aren't sent, because
+	// they are stored as they are.
+	Kept       []string      `json:"kept,omitempty"`
+	RetryAfter time.Duration `json:"retryAfter,omitempty"`
+	Color      string        `json:"color,omitempty"`
 	// Restarted tells that the server no longer took the cursor and this is the
 	// first page of a new sync: the pages before don't count.
 	Restarted bool `json:"restarted,omitempty"`

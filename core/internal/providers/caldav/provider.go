@@ -31,6 +31,7 @@ type Provider struct {
 	homeSet    string
 	username   string
 	notices    []string
+	run        *fetchRun
 }
 
 func (p *Provider) Notices() []string { return p.notices }
@@ -225,54 +226,21 @@ func (p *Provider) calendarColors(ctx context.Context) (map[string]string, error
 	return colors, nil
 }
 
-func (p *Provider) Sync(ctx context.Context, c cal.Calendar, cursor cal.SyncCursor) (*cal.SyncResult, error) {
-	result := &cal.SyncResult{
-		Cursor:       cal.SyncCursor{CalendarID: cursor.CalendarID},
-		FullSnapshot: true,
-	}
-
-	if c.HoldsEvents() {
-		objects, err := p.queryComponents(ctx, c.RemoteID, ical.CompEvent, time.Time{}, time.Time{})
-		if err != nil {
-			return nil, fmt.Errorf("query caldav events %q: %w", c.RemoteID, err)
-		}
-		for _, obj := range objects {
-			for _, ev := range eventsFromObject(c, obj) {
-				result.Changes = append(result.Changes, cal.EventChange{Type: cal.ChangeUpsert, Event: &ev})
-			}
-		}
-	}
-
-	if c.HoldsTasks() {
-		objects, err := p.queryComponents(ctx, c.RemoteID, ical.CompToDo, time.Time{}, time.Time{})
-		if err != nil {
-			return nil, fmt.Errorf("query caldav tasks %q: %w", c.RemoteID, err)
-		}
-		for _, obj := range objects {
-			for _, t := range tasksFromObject(c, obj) {
-				p.noticeUpgradedReminders(t)
-				result.TaskChanges = append(result.TaskChanges, cal.TaskChange{Type: cal.ChangeUpsert, Task: &t})
-			}
-		}
-	}
-
-	return result, nil
-}
-
 // noticeUpgradedReminders flags Apple's placeholder VTODO ("The creator of
 // this list has upgraded these reminders.") that iCloud serves instead of
 // Reminders lists upgraded past CalDAV access. The support URL in the
 // description is the locale-independent marker.
-func (p *Provider) noticeUpgradedReminders(t cal.Task) {
+func (p *Provider) noticeUpgradedReminders(t cal.Task) bool {
 	switch {
 	case !strings.HasSuffix(p.endpoint.Hostname(), "icloud.com"):
-		return
+		return false
 	case !strings.Contains(t.Description, "support.apple.com/HT210220"):
-		return
+		return false
 	case slices.Contains(p.notices, cal.NoticeICloudRemindersUpgraded):
-		return
+		return true
 	}
 	p.notices = append(p.notices, cal.NoticeICloudRemindersUpgraded)
+	return true
 }
 
 func (p *Provider) ListEvents(ctx context.Context, c cal.Calendar, opts cal.ListEventsOptions) ([]cal.Event, error) {
@@ -471,73 +439,32 @@ func (p *Provider) multiGetAll(ctx context.Context, calendarPath string) ([]cald
 	}
 
 	var out []caldav.CalendarObject
-	for chunk := range slices.Chunk(paths, 50) {
-		objs, err := p.multiGet(ctx, calendarPath, chunk)
-		switch {
-		case err == nil:
-		case len(objs) == 0:
+	for chunk := range slices.Chunk(paths, multiGetBatch) {
+		objs, refused, err := p.multiGet(ctx, calendarPath, chunk)
+		if err != nil {
 			return nil, fmt.Errorf("multiget caldav objects: %w", err)
-		default:
-			p.noticeItemsSkipped(calendarPath, err)
+		}
+		if len(refused) > 0 {
+			errs := make([]error, 0, len(refused))
+			for _, r := range refused {
+				errs = append(errs, r.err)
+			}
+			if len(objs) == 0 {
+				return nil, fmt.Errorf("multiget caldav objects: %w", errors.Join(errs...))
+			}
+			p.noticeItemsSkipped(calendarPath, errors.Join(errs...))
 		}
 		out = append(out, objs...)
 	}
 	return out, nil
 }
 
-// multiGet returns the objects it could decode alongside a joined error for
-// responses the server refused (iCloud answers 404 for stale invites, #108).
 func (p *Provider) noticeItemsSkipped(calendarPath string, err error) {
 	log.Warnf("caldav: skipped unreadable objects in %q: %v", calendarPath, err)
 	if slices.Contains(p.notices, cal.NoticeItemsSkipped) {
 		return
 	}
 	p.notices = append(p.notices, cal.NoticeItemsSkipped)
-}
-
-// Raw PROPFIND asking only for hrefs: go-webdav's higher-level helpers error
-// on iCloud's 404 propstats for props we don't even need. Hrefs stay in the
-// server's own encoding, see objects.go.
-const listObjectsBody = `<?xml version="1.0" encoding="UTF-8"?>
-<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>`
-
-func (p *Provider) listObjectPaths(ctx context.Context, calendarPath string) ([]string, error) {
-	target := p.endpoint.ResolveReference(&url.URL{Path: calendarPath})
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", target.String(), strings.NewReader(listObjectsBody))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Depth", "1")
-	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
-
-	resp, err := p.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusMultiStatus {
-		return nil, fmt.Errorf("propfind %q: %s", calendarPath, resp.Status)
-	}
-
-	var ms struct {
-		Responses []struct {
-			Href string `xml:"DAV: href"`
-		} `xml:"DAV: response"`
-	}
-	if err := xml.NewDecoder(resp.Body).Decode(&ms); err != nil {
-		return nil, fmt.Errorf("decode propfind response: %w", err)
-	}
-
-	normalizedCal := strings.TrimSuffix(calendarPath, "/")
-	paths := make([]string, 0, len(ms.Responses))
-	for _, r := range ms.Responses {
-		u, err := url.Parse(strings.TrimSpace(r.Href))
-		if err != nil || u.Path == "" || strings.HasSuffix(u.Path, "/") || strings.TrimSuffix(u.Path, "/") == normalizedCal {
-			continue
-		}
-		paths = append(paths, u.EscapedPath())
-	}
-	return paths, nil
 }
 
 func (p *Provider) Close() error { return nil }

@@ -179,22 +179,32 @@ func multiGetBody(hrefs []string) string {
 	return b.String()
 }
 
-func (p *Provider) multiGet(ctx context.Context, calendarPath string, hrefs []string) ([]caldav.CalendarObject, error) {
+// refusedObject is one the server lists but doesn't send. code is the status of
+// the object itself: a 404 for one of its properties doesn't mean it is gone.
+type refusedObject struct {
+	href string
+	code int
+	err  error
+}
+
+// multiGet returns the objects it could decode alongside the ones the server
+// refused (iCloud answers 404 for stale invites, #108).
+func (p *Provider) multiGet(ctx context.Context, calendarPath string, hrefs []string) ([]caldav.CalendarObject, []refusedObject, error) {
 	target := p.endpoint.ResolveReference(&url.URL{Path: calendarPath})
 	req, err := http.NewRequestWithContext(ctx, "REPORT", target.String(), strings.NewReader(multiGetBody(hrefs)))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Depth", "1")
 	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusMultiStatus {
-		return nil, responseError(resp)
+		return nil, nil, responseError(resp)
 	}
 	return decodeMultiGet(resp.Body)
 }
@@ -224,16 +234,16 @@ func (r multiGetResponse) calendarData() (data, etag string, err error) {
 	return "", "", errors.New("404 Not Found: missing calendar-data")
 }
 
-func decodeMultiGet(body io.Reader) ([]caldav.CalendarObject, error) {
+func decodeMultiGet(body io.Reader) ([]caldav.CalendarObject, []refusedObject, error) {
 	var ms struct {
 		Responses []multiGetResponse `xml:"DAV: response"`
 	}
 	if err := xml.NewDecoder(body).Decode(&ms); err != nil {
-		return nil, fmt.Errorf("decode multiget response: %w", err)
+		return nil, nil, fmt.Errorf("decode multiget response: %w", err)
 	}
 
 	var objects []caldav.CalendarObject
-	var refused []error
+	var refused []refusedObject
 	for _, r := range ms.Responses {
 		href, ok := escapedPath(r.Href)
 		if !ok {
@@ -241,16 +251,16 @@ func decodeMultiGet(body io.Reader) ([]caldav.CalendarObject, error) {
 		}
 		data, etag, err := r.calendarData()
 		if err != nil {
-			refused = append(refused, fmt.Errorf("%s: %w", href, err))
+			refused = append(refused, refusedObject{href: href, code: statusCode(r.Status), err: fmt.Errorf("%s: %w", href, err)})
 			continue
 		}
 		doc, err := ical.NewDecoder(strings.NewReader(data)).Decode()
 		if err != nil {
-			return nil, fmt.Errorf("decode %s: %w", href, err)
+			return nil, nil, fmt.Errorf("decode %s: %w", href, err)
 		}
 		objects = append(objects, caldav.CalendarObject{Path: href, ETag: etag, Data: doc})
 	}
-	return objects, errors.Join(refused...)
+	return objects, refused, nil
 }
 
 func statusCode(status string) int {
