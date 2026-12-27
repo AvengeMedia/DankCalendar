@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,6 +192,7 @@ func handleEventDelete(ctx context.Context, w *ConnWriter, req Request, deps Dep
 // an EXDATE to the master and updating it in place.
 func deleteEventOccurrence(ctx context.Context, w *ConnWriter, req Request, deps Deps, entEv *ent.Event, calendarID string, occStart time.Time) {
 	ev := eventconv.FromEnt(entEv)
+	ev.Unsent = calendar.DetailReminders
 	if ev.Recurrence == nil || len(ev.Recurrence.RRule)+len(ev.Recurrence.RDate) == 0 {
 		w.RespondError(req.ID, "event is not recurring")
 		return
@@ -525,12 +527,17 @@ func eventFromParams(base calendar.Event, p map[string]any) (calendar.Event, err
 		base.Transparency = transparency
 	}
 
+	leftAlone := true
 	if raw, ok := p["reminders"]; ok {
 		rems, err := remindersFromParam(raw)
 		if err != nil {
 			return base, err
 		}
+		leftAlone = slices.Equal(rems, base.Reminders)
 		base.Reminders = rems
+	}
+	if leftAlone {
+		base.Unsent |= calendar.DetailReminders
 	}
 
 	if raw, ok := p["recurrence"]; ok {

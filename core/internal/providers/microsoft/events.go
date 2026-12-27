@@ -115,6 +115,21 @@ func graphToEvent(g graphEvent) cal.Event {
 		}
 	}
 
+	// Occurrences in a delta answer come with little more than their times.
+	if g.Organizer == nil {
+		ev.Unsent |= cal.DetailOrganizer
+	}
+	if g.Attendees == nil {
+		ev.Unsent |= cal.DetailAttendees
+	}
+	if g.IsReminderOn == nil || *g.IsReminderOn && g.ReminderMinutesBeforeStart == nil {
+		ev.Unsent |= cal.DetailReminders
+	}
+	// It has one, which isn't converted here.
+	if g.Recurrence != nil {
+		ev.Unsent |= cal.DetailRecurrence
+	}
+
 	for _, a := range g.Attendees {
 		att := cal.Attendee{
 			Email:       a.EmailAddress.Address,

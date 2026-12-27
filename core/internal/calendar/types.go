@@ -97,6 +97,22 @@ type Recurrence struct {
 	ExDate []string `json:"exdate,omitempty"`
 }
 
+// Details are the parts of an event or task that an answer may leave out. What
+// is empty and not Unsent was removed; what is Unsent stays as it is stored. In
+// an event to write, Unsent marks what the change leaves alone.
+type Details uint8
+
+const (
+	DetailRecurrence Details = 1 << iota
+	DetailOrganizer
+	DetailAttendees
+	DetailReminders
+
+	AllDetails = DetailRecurrence | DetailOrganizer | DetailAttendees | DetailReminders
+)
+
+func (d Details) Has(detail Details) bool { return d&detail != 0 }
+
 type Event struct {
 	ID            string      `json:"id"`
 	CalendarID    string      `json:"calendarId"`
@@ -121,6 +137,7 @@ type Event struct {
 	Attendees     []Attendee  `json:"attendees,omitempty"`
 	Reminders     []Reminder  `json:"reminders,omitempty"`
 	Categories    []string    `json:"categories,omitempty"`
+	Unsent        Details     `json:"-"`
 	Transparency  string      `json:"transparency,omitempty"`
 	Visibility    string      `json:"visibility,omitempty"`
 	RawICS        string      `json:"-"`
@@ -172,6 +189,7 @@ type Task struct {
 	Recurrence      *Recurrence `json:"recurrence,omitempty"`
 	Categories      []string    `json:"categories,omitempty"`
 	Reminders       []Reminder  `json:"reminders,omitempty"`
+	Unsent          Details     `json:"-"`
 	RawICS          string      `json:"-"`
 	Created         time.Time   `json:"created,omitempty"`
 	Updated         time.Time   `json:"updated,omitempty"`

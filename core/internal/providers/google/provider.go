@@ -292,6 +292,9 @@ func (p *Provider) UpdateEvent(ctx context.Context, c cal.Calendar, ev *cal.Even
 	}
 
 	updated, err := googleCall(ctx, p, false, func() (*calendar.Event, error) {
+		if guestsOmitted(ev) {
+			return p.svc.Events.Patch(c.RemoteID, ev.RemoteID, toGooglePatch(ev)).Context(ctx).Do()
+		}
 		return p.svc.Events.Update(c.RemoteID, ev.RemoteID, toGoogleEvent(ev)).Context(ctx).Do()
 	})
 	if err != nil {
@@ -316,13 +319,17 @@ func (p *Provider) RespondToEvent(ctx context.Context, c cal.Calendar, ev *cal.E
 	}
 	attendees := toGoogleAttendees(ev.Attendees)
 	attendees[self].ResponseStatus = toGoogleResponse(response)
+	change := &calendar.Event{Attendees: attendees}
+	if guestsOmitted(ev) {
+		change = &calendar.Event{Attendees: attendees[self : self+1], AttendeesOmitted: true}
+	}
 
 	remoteID, err := p.respondTargetID(ctx, c, ev)
 	if err != nil {
 		return nil, fmt.Errorf("respond google event: %w", err)
 	}
 	updated, err := googleCall(ctx, p, false, func() (*calendar.Event, error) {
-		return p.svc.Events.Patch(c.RemoteID, remoteID, &calendar.Event{Attendees: attendees}).Context(ctx).Do()
+		return p.svc.Events.Patch(c.RemoteID, remoteID, change).Context(ctx).Do()
 	})
 	if err != nil {
 		return nil, fmt.Errorf("respond google event: %w", err)
@@ -401,6 +408,12 @@ func (p *Provider) DeleteEvent(ctx context.Context, c cal.Calendar, ev cal.Event
 	return fmt.Errorf("delete google event: %w", err)
 }
 
+// omittedGuests marks the stored ETag of an event that Google sent without its
+// whole guest list. What is stored of the guests must not be sent back.
+const omittedGuests = "guests-omitted "
+
+func guestsOmitted(ev *cal.Event) bool { return strings.HasPrefix(ev.Etag, omittedGuests) }
+
 // fromGoogleEvent uses item.Id (not ICalUID) for both UID and RemoteID:
 // recurrence exceptions share an ICalUID and would collide on the
 // (calendar, uid) unique index.
@@ -443,10 +456,23 @@ func fromGoogleEvent(c cal.Calendar, item *calendar.Event) *cal.Event {
 		}
 	}
 
-	if item.Reminders != nil {
+	if item.Reminders == nil {
+		ev.Unsent |= cal.DetailReminders
+	} else {
 		for _, o := range item.Reminders.Overrides {
 			ev.Reminders = append(ev.Reminders, cal.Reminder{Method: o.Method, Minutes: int(o.Minutes)})
 		}
+	}
+
+	if item.AttendeesOmitted {
+		ev.Attendees = nil
+		ev.Unsent |= cal.DetailAttendees
+		ev.Etag = omittedGuests + ev.Etag
+	}
+
+	// A cancelled occurrence comes with its id and time only.
+	if item.Status == "cancelled" {
+		ev.Unsent = cal.AllDetails
 	}
 
 	ev.Created, _ = time.Parse(time.RFC3339, item.Created)
@@ -659,6 +685,30 @@ func toGoogleEvent(ev *cal.Event) *calendar.Event {
 		}
 	}
 
+	return out
+}
+
+// toGooglePatch is toGoogleEvent for a patch, which leaves the guests alone. In
+// a patch only what is named is changed, so what is empty has to be named too.
+func toGooglePatch(ev *cal.Event) *calendar.Event {
+	out := toGoogleEvent(ev)
+	out.Attendees = nil
+	out.ForceSendFields = []string{"Summary", "Description", "Location"}
+	if ev.RecurringID == "" {
+		out.ForceSendFields = append(out.ForceSendFields, "Recurrence")
+	}
+	other := "Date"
+	if ev.AllDay {
+		other = "DateTime"
+	}
+	out.Start.NullFields = []string{other}
+	out.End.NullFields = []string{other}
+	switch {
+	case ev.Unsent.Has(cal.DetailReminders):
+		out.Reminders = nil
+	case out.Reminders == nil:
+		out.Reminders = &calendar.EventReminders{ForceSendFields: []string{"UseDefault", "Overrides"}}
+	}
 	return out
 }
 

@@ -135,6 +135,8 @@ func fromGoogleTask(c cal.Calendar, item *gtasks.Task) *cal.Task {
 		Description: item.Notes,
 		Status:      fromGoogleTaskStatus(item.Status),
 		ParentUID:   item.Parent,
+		// The Tasks API has neither.
+		Unsent: cal.DetailRecurrence | cal.DetailReminders,
 	}
 	if t.Status == cal.TaskCompleted {
 		t.PercentComplete = 100

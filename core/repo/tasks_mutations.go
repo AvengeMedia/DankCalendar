@@ -150,8 +150,8 @@ func setTask(q *ent.TaskUpdateOne, in UpsertTaskInput) *ent.TaskUpdateOne {
 }
 
 // applyTaskOptionals sets fields whose zero value carries meaning: status and
-// the three nullable timestamps are set-or-cleared explicitly, while a nil JSON
-// column leaves the stored value untouched.
+// the three nullable timestamps are set-or-cleared explicitly. A nil JSON column
+// leaves the stored value untouched, an empty one clears it.
 func applyTaskOptionals(m *ent.TaskMutation, in UpsertTaskInput) {
 	if in.Status != "" {
 		m.SetStatus(in.Status)
@@ -171,11 +171,17 @@ func applyTaskOptionals(m *ent.TaskMutation, in UpsertTaskInput) {
 	} else {
 		m.SetCompleted(in.Completed.UTC())
 	}
-	if in.Recurrence != nil {
+	switch {
+	case len(in.Recurrence) > 0:
 		m.SetRecurrence(in.Recurrence)
+	case in.Recurrence != nil:
+		m.ClearRecurrence()
 	}
-	if in.Reminders != nil {
+	switch {
+	case len(in.Reminders) > 0:
 		m.SetReminders(in.Reminders)
+	case in.Reminders != nil:
+		m.ClearReminders()
 	}
 	if in.Categories != nil {
 		m.SetCategories(in.Categories)

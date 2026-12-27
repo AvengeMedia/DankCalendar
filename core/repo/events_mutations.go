@@ -9,6 +9,8 @@ import (
 	"github.com/duxlabs-dev/dux-calendar/core/ent/event"
 )
 
+// UpsertEventInput is an event to store. For Recurrence, Organizer, Attendees
+// and Reminders, nil leaves an existing row as it is and empty clears it.
 type UpsertEventInput struct {
 	ID            string
 	CalendarID    string
@@ -136,19 +138,19 @@ func (r *Repo) createEvent(ctx context.Context, in UpsertEventInput) (*ent.Event
 	if in.Status != "" {
 		q = q.SetStatus(in.Status)
 	}
-	if in.Recurrence != nil {
+	if len(in.Recurrence) > 0 {
 		q = q.SetRecurrence(in.Recurrence)
 	}
 	if !in.OriginalStart.IsZero() {
 		q = q.SetOriginalStart(in.OriginalStart)
 	}
-	if in.Organizer != nil {
+	if len(in.Organizer) > 0 {
 		q = q.SetOrganizer(in.Organizer)
 	}
-	if in.Attendees != nil {
+	if len(in.Attendees) > 0 {
 		q = q.SetAttendees(in.Attendees)
 	}
-	if in.Reminders != nil {
+	if len(in.Reminders) > 0 {
 		q = q.SetReminders(in.Reminders)
 	}
 	if in.Categories != nil {
@@ -193,20 +195,32 @@ func setEvent(q *ent.EventUpdateOne, in UpsertEventInput) *ent.EventUpdateOne {
 	if in.Status != "" {
 		q = q.SetStatus(in.Status)
 	}
-	if in.Recurrence != nil {
+	switch {
+	case len(in.Recurrence) > 0:
 		q = q.SetRecurrence(in.Recurrence)
+	case in.Recurrence != nil:
+		q = q.ClearRecurrence()
 	}
 	if !in.OriginalStart.IsZero() {
 		q = q.SetOriginalStart(in.OriginalStart)
 	}
-	if in.Organizer != nil {
+	switch {
+	case len(in.Organizer) > 0:
 		q = q.SetOrganizer(in.Organizer)
+	case in.Organizer != nil:
+		q = q.ClearOrganizer()
 	}
-	if in.Attendees != nil {
+	switch {
+	case len(in.Attendees) > 0:
 		q = q.SetAttendees(in.Attendees)
+	case in.Attendees != nil:
+		q = q.ClearAttendees()
 	}
-	if in.Reminders != nil {
+	switch {
+	case len(in.Reminders) > 0:
 		q = q.SetReminders(in.Reminders)
+	case in.Reminders != nil:
+		q = q.ClearReminders()
 	}
 	if in.Categories != nil {
 		q = q.SetCategories(in.Categories)
