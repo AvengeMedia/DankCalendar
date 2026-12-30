@@ -48,6 +48,22 @@
   </screenshots>
 
   <releases>
+    <release version="2.2.2" date="2026-12-30">
+      <description>
+        <ul>
+          <li>shared: bump qt-runtime &amp; dux-go</li>
+          <li>shared: bump qml-common, qt-runtime &amp; dux-go</li>
+          <li>fix(deps): bump golang.org/x/net to 0.64.0 to fix a high-severity vulnerability (GO-2026-6860) (#205)</li>
+          <li>shared: update qml-common, qt-runtime &amp; go (#208)</li>
+          <li>scripts: skip ports the target branch already has</li>
+          <li>perf(caldav): download only the events that changed</li>
+          <li>fix(events): clear reminders, guests and repeats once they are removed</li>
+          <li>perf(sync): write only the events that changed</li>
+          <li>fix(caldav): keep the rest of a series when one day changes</li>
+          <li>shared: update qml-common, qt-runtime &amp; go (#204)</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.2.1" date="2026-12-18">
       <description>
         <ul>
