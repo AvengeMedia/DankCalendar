@@ -100,7 +100,7 @@ modules:
       - make -C core sync-shell
       - >-
         PATH=$PWD/go/bin:$PATH go build -C core -mod=vendor -tags withshell
-        -ldflags=-s\ -w\ -X\ main.Version=2.2.1\ -X\ main.Commit=09420aff
+        -ldflags=-s\ -w\ -X\ main.Version=2.2.2\ -X\ main.Commit=b82d3ff4
         -o dcal ./cmd/dcal
       - install -Dm755 core/dcal /app/bin/dcal
       - >-
@@ -126,7 +126,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/duxlabs-dev/dux-calendar.git
-        commit: 09420aff5ad8f2472aba12faf4bf1db0bc65e407
+        commit: b82d3ff4ab088a8ec35eb3afc4c2f32fb8b693ef
       - go.mod.yml
       - type: archive
         url: https://go.dev/dl/go1.27.3.linux-amd64.tar.gz
