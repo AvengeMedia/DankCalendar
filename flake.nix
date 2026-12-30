@@ -90,7 +90,7 @@
             pname = "dankcalendar";
             src = ./.;
             modRoot = "core";
-            vendorHash = "sha256-9EJrx4Nhq76PfiMDR2zZ2vRhg2BWmg9IqHYVxzlK+Xs=";
+            vendorHash = "sha256-wxK8zVF97MeVIcx7DeB4f/q7dkxiA7LrTeWaadUyGxM=";
 
             subPackages = [ "cmd/dcal" ];
 
