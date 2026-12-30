@@ -79,7 +79,7 @@
             duxQtRuntime ? duxQtRuntimeFor pkgs,
           }:
           let
-            version = "2.2.1";
+            version = "2.2.2";
             qtPackages = with pkgs.kdePackages; [
               qtdeclarative
               qtsvg
