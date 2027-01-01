@@ -294,7 +294,7 @@
     "Apple ID": "ID Apple"
   },
   "Applies once the window is reopened.": {
-    "Applies once the window is reopened.": ""
+    "Applies once the window is reopened.": "Si applica dopo la riapertura della finestra."
   },
   "Apply and restart": {
     "Apply and restart": "Applica e riavvia"
@@ -435,7 +435,7 @@
     "Completed": "Completate"
   },
   "Compositor title bars": {
-    "Compositor title bars": ""
+    "Compositor title bars": "Barre del titolo del compositor"
   },
   "Confirm": {
     "Confirm": "Conferma"
@@ -870,7 +870,7 @@
     "Layer opacity": "Opacità dei livelli"
   },
   "Layout": {
-    "Layout": ""
+    "Layout": "Layout"
   },
   "Length used when creating events.": {
     "Length used when creating events.": "Durata utilizzata durante la creazione degli eventi."
@@ -927,7 +927,7 @@
     "Marked as not done": "Segnata come non completata"
   },
   "Maximize": {
-    "Maximize": ""
+    "Maximize": "Massimizza"
   },
   "Maximum title lines per event in month view.": {
     "Maximum title lines per event in month view.": "Numero massimo di righe del titolo per evento nella vista mensile."
@@ -1095,7 +1095,7 @@
     "No theme file selected": "Nessun file di tema selezionato"
   },
   "No title area, close with Ctrl+Q": {
-    "No title area, close with Ctrl+Q": ""
+    "No title area, close with Ctrl+Q": "Nessuna area del titolo, chiudi con Ctrl+Q"
   },
   "No writable calendar available": {
     "No writable calendar available": "Nessun calendario scrivibile disponibile"
@@ -1377,7 +1377,7 @@
     "Restart required": "Riavvio necessario"
   },
   "Restore": {
-    "Restore": ""
+    "Restore": "Ripristina"
   },
   "Revision": {
     "Revision": "Revisione"
@@ -1677,7 +1677,7 @@
     "Typography": "Tipografia"
   },
   "Unavailable while compositor title bars are on.": {
-    "Unavailable while compositor title bars are on.": ""
+    "Unavailable while compositor title bars are on.": "Non disponibile quando le barre del titolo del compositor sono attive."
   },
   "Undo": {
     "Undo": "Annulla"

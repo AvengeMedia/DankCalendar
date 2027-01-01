@@ -18,7 +18,7 @@
     "%1 events selected": "%1 Ereignisse ausgewählt"
   },
   "%1 not detected — using the %2 preset.": {
-    "%1 not detected — using the %2 preset.": "%1 nicht erkannt — verwendet wird das %2 Preset."
+    "%1 not detected — using the %2 preset.": "%1 nicht erkannt — verwendet wird das Preset \"%2\"."
   },
   "%1 not detected, using %2.": {
     "%1 not detected, using %2.": "%1 nicht erkannt, verwendet wird %2."
@@ -27,13 +27,13 @@
     "%1 often returns %2 for the first few minutes after an app registration is created or changed. Wait a minute or two and try again.": "%1 gibt in den ersten Minuten nach der Erstellung oder Änderung einer App-Registrierung häufig %2 zurück. Warten Sie ein oder zwei Minuten und versuchen Sie es erneut."
   },
   "%1 overlapping events": {
-    "%1 overlapping events": "%1 überlappende Ereignisse"
+    "%1 overlapping events": "%1 sich überlappende Ereignisse"
   },
   "%1 selected": {
     "%1 selected": "%1 ausgewählt"
   },
   "%1 theme missing or invalid — using the %2 preset.": {
-    "%1 theme missing or invalid — using the %2 preset.": "%1 Theme fehlt oder ist ungültig – verwendet wird das %2 Preset."
+    "%1 theme missing or invalid — using the %2 preset.": "%1-Theme fehlt oder ist ungültig – verwendet wird das Preset \"%2\"."
   },
   "%1 time": {
     "%1 time": "%1 Zeit"
@@ -108,7 +108,7 @@
     "1 minute": "1 Minute"
   },
   "1 overlapping event": {
-    "1 overlapping event": "1 überlappendes Ereignis"
+    "1 overlapping event": "1 sich überlappendes Ereignis"
   },
   "1 week before": {
     "1 week before": "1 Woche vorher"
@@ -171,7 +171,7 @@
     "5 minutes before": "5 Minuten vorher"
   },
   "50 uses %1 shapes. Lower values reduce rounding; higher values increase it.": {
-    "50 uses %1 shapes. Lower values reduce rounding; higher values increase it.": "50 verwendet %1 Formen. Niedrigere Werte reduzieren die Abrundung; höhere Werte erhöhen diese."
+    "50 uses %1 shapes. Lower values reduce rounding; higher values increase it.": "50 verwendet %1-Formen. Niedrigere Werte reduzieren die Abrundung; höhere Werte erhöhen diese."
   },
   "<a href=\"%2\" style=\"text-decoration:none; color:%1;\">MIT License</a>": {
     "<a href=\"%2\" style=\"text-decoration:none; color:%1;\">MIT License</a>": "<a href=\"%2\" style=\"text-decoration:none; color:%1;\">MIT-Lizenz</a>"
@@ -342,7 +342,7 @@
     "Blurs what shows through the window. Needs an opacity below 100%.": "Verwischt, was durch das Fenster zu sehen ist. Benötigt eine Opazität unter 100%."
   },
   "Busy": {
-    "Busy": "Beschäftigt"
+    "Busy": "Belegt"
   },
   "Calendar": {
     "Calendar": "Kalender"
@@ -672,7 +672,7 @@
     "Does not repeat": "Wiederholt sich nicht"
   },
   "Done": {
-    "Done": "Fertig"
+    "Done": "Erledigt"
   },
   "Drag to pan · click to fit": {
     "Drag to pan · click to fit": "Zum Schwenken ziehen · Zum Anpassen klicken"
@@ -780,7 +780,7 @@
     "Follow language": "Sprache folgen"
   },
   "Following the system color scheme (currently %1).": {
-    "Following the system color scheme (currently %1).": "Dem System-Farbschema des Systems folgend (derzeit %1)."
+    "Following the system color scheme (currently %1).": "Dem Systemfarbschema folgend (derzeit \"%1\")."
   },
   "Font source": {
     "Font source": "Schriftquelle"
@@ -1065,7 +1065,7 @@
     "No OAuth client found in that file — expected the %1 downloaded from %2.": "Kein OAuth-Client in dieser Datei gefunden – erwartet wurde %1 heruntergeladen von %2."
   },
   "No accounts yet. Click \"Add account\" to connect one.": {
-    "No accounts yet. Click \"Add account\" to connect one.": "Noch keine Konten. Klicken Sie auf „Konto hinzufügen“, um eines zu verbinden."
+    "No accounts yet. Click \"Add account\" to connect one.": "Noch keine Konten. Klicken Sie auf \"Konto hinzufügen\", um eines zu verbinden."
   },
   "No calendars yet": {
     "No calendars yet": "Noch keine Kalender"
@@ -1083,7 +1083,7 @@
     "No matching events": "Keine übereinstimmenden Ereignisse"
   },
   "No overlapping busy events": {
-    "No overlapping busy events": "Keine überlappenden beschäftigten Ereignisse"
+    "No overlapping busy events": "Keine sich überlappenden belegten Ereignisse"
   },
   "No task list available": {
     "No task list available": "Keine Aufgabenliste verfügbar"
@@ -1491,7 +1491,7 @@
     "Show week numbers": "Wochennummern zeigen"
   },
   "Showing the first 20 overlaps.": {
-    "Showing the first 20 overlaps.": "Die ersten 20 Überschneidungen werden angezeigt."
+    "Showing the first 20 overlaps.": "Es werden die ersten 20 Überlappungen angezeigt."
   },
   "Sidebar": {
     "Sidebar": "Seitenleiste"
@@ -1689,7 +1689,7 @@
     "Upcoming": "Anstehend"
   },
   "Use a bundled color palette.": {
-    "Use a bundled color palette.": "Verwenden Sie eine gebundelte Farbpalette."
+    "Use a bundled color palette.": "Eine gebundelte Farbpalette verwenden."
   },
   "Use synced name": {
     "Use synced name": "Synchronisierten Namen verwenden"
@@ -1698,7 +1698,7 @@
     "Use the calendars %1 already manages on this machine (%2, %3, and more). No sign-in is needed — %2 handles credentials and syncing.": "Verwenden Sie die Kalender, die %1 bereits auf diesem Rechner verwaltet (%2, %3 und weitere). Eine Anmeldung ist nicht erforderlich – %2 handhabt Anmeldedaten und Synchronisierung."
   },
   "Use your own OAuth client": {
-    "Use your own OAuth client": "Eigenen OAuth-Client verwenden"
+    "Use your own OAuth client": "Ihren eigenen OAuth-Client verwenden"
   },
   "Username": {
     "Username": "Benutzername"
@@ -1707,10 +1707,10 @@
     "Username (optional)": "Benutzername (optional)"
   },
   "Using %1 colors.": {
-    "Using %1 colors.": "Unter Verwendung von %1 Farben."
+    "Using %1 colors.": "Unter Verwendung der %1-Farben."
   },
   "Using %1 dynamic colors.": {
-    "Using %1 dynamic colors.": "Unter Verwendung von %1 dynamischen Farben."
+    "Using %1 dynamic colors.": "Unter Verwendung der dynamischen Farben der %1."
   },
   "Verify desktop notifications are working.": {
     "Verify desktop notifications are working.": "Verifizieren Sie, ob Desktop-Benachrichtigungen funktionieren."
