@@ -46,6 +46,7 @@ LANGUAGES = {
     "ga": "ga.json",
     "pt-br": "pt.json",
     "tr": "tr.json",
+    "zh-Hant": "zh_TW.json",
 }
 
 
