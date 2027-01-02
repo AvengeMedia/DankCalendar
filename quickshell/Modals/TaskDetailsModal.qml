@@ -14,6 +14,8 @@ FloatingWindow {
     property bool confirmDelete: false
     property bool saving: false
     property string formError: ""
+    // TextEdit rewrites CRLF and non-breaking spaces on load; don't store that as an edit
+    property bool loadingForm: false
 
     signal addCalendarRequested
 
@@ -109,7 +111,9 @@ FloatingWindow {
         formError = "";
         confirmDelete = false;
         formTitle = task.title || "";
+        loadingForm = true;
         formNotes = task.description || "";
+        loadingForm = false;
         formHasDue = !!task.due;
         formDueDate = task.due ? new Date(task.due) : new Date();
         formPriority = task.priority || 0;
@@ -263,9 +267,11 @@ FloatingWindow {
     }
 
     readonly property real formLabelWidth: Theme.iconButtonSize * 2
-    readonly property real contentNaturalHeight: formColumn.implicitHeight + header.height + footer.height + Theme.spacingL * 2
+    readonly property real otherFieldsHeight: Array.from(formColumn.children).reduce((total, item) => item !== notesField && item.visible ? total + item.height + formColumn.spacing : total, 0)
+    readonly property real contentNaturalHeight: otherFieldsHeight + Math.max(Theme.textEditHeight, CacheData.taskNotesHeight) + header.height + footer.height + Theme.spacingL * 2
 
-    minimumSize: WindowFit.minimumSize(taskModal, 440, 400)
+    // A visible window ignores implicitHeight; raising its minimum is what grows it with the notes
+    minimumSize: WindowFit.minimumSize(taskModal, 440, notesSplitter.dragging ? Theme.modalHeight(parentWindow, screen, contentNaturalHeight) : 400)
     implicitWidth: Math.max(minimumSize.width, Theme.modalWidth(parentWindow, screen, 520))
     implicitHeight: Math.max(minimumSize.height, Theme.modalHeight(parentWindow, screen, contentNaturalHeight))
     visible: false
@@ -301,6 +307,7 @@ FloatingWindow {
             height: parent.height - header.height - footer.height
 
             DFlickable {
+                id: formView
                 anchors.fill: parent
                 anchors.margins: Theme.spacingL
                 clip: true
@@ -333,13 +340,42 @@ FloatingWindow {
                         onTextChanged: taskModal.formTitle = text
                     }
 
-                    DTextField {
+                    DTextEdit {
+                        id: notesField
                         width: parent.width
-                        outlined: true
+                        height: Math.max(Theme.textEditHeight, Math.min(CacheData.taskNotesHeight, formView.height - taskModal.otherFieldsHeight))
                         leftIconName: "notes"
-                        labelText: I18n.tr("Notes", "task form placeholder for notes input")
+                        placeholderText: I18n.tr("Notes", "task form placeholder for notes input")
                         text: taskModal.formNotes
-                        onTextChanged: taskModal.formNotes = text
+                        onTextEdited: {
+                            if (!taskModal.loadingForm)
+                                taskModal.formNotes = text;
+                        }
+                        keyForwardTargets: [notesField]
+                        Keys.onTabPressed: Window.activeFocusItem.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: Window.activeFocusItem.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+
+                        DSplitter {
+                            id: notesSplitter
+
+                            property real startHeight: 0
+
+                            anchors.top: parent.bottom
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            orientation: Qt.Vertical
+                            activeFocusOnTab: false
+                            onStarted: startHeight = notesField.height
+                            onMoved: offset => CacheData.taskNotesHeight = Math.round(startHeight + offset)
+                            onFinished: {
+                                CacheData.taskNotesHeight = Math.round(notesField.height);
+                                CacheData.saveCache();
+                            }
+                            onReset: {
+                                CacheData.taskNotesHeight = 0;
+                                CacheData.saveCache();
+                            }
+                        }
                     }
 
                     Row {

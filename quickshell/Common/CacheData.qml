@@ -11,6 +11,7 @@ Singleton {
 
     property alias fileBrowserSettings: adapter.fileBrowserSettings
     property alias sidebarWidths: adapter.sidebarWidths
+    property alias taskNotesHeight: adapter.taskNotesHeight
 
     function saveCache() {
         store.save();
@@ -33,6 +34,7 @@ Singleton {
 
             property var fileBrowserSettings: ({})
             property var sidebarWidths: ({})
+            property real taskNotesHeight: 0
         }
     }
 }
